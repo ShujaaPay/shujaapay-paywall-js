@@ -32,7 +32,41 @@
   const defaultGeo = (scriptTag.getAttribute('data-geo') || '').replace(/[^a-zA-Z]/g, '').slice(0, 2);
   const contentType = ['video', 'audio', 'page', 'element', 'live', 'download', 'interactive'].includes(scriptTag.getAttribute('data-type')) ? scriptTag.getAttribute('data-type') : 'video';
   const targetSelector = scriptTag.getAttribute('data-target') || '';
-  const gatewayUrl = new URL(scriptTag.src).origin;
+  function isTrustedShujaaPayOrigin(originStr) {
+    if (!originStr) return false;
+    try {
+      const parsed = new URL(originStr);
+      const host = (parsed.hostname || '').toLowerCase();
+      if (
+        parsed.protocol === 'https:' &&
+        (host === 'shujaapay.me' || host === 'api.shujaapay.me' || host.endsWith('.shujaapay.me'))
+      ) {
+        return true;
+      }
+      const pageHost = (typeof window !== 'undefined' && window.location ? window.location.hostname : '').toLowerCase();
+      const isLocalPage = pageHost === 'localhost' || pageHost === '127.0.0.1';
+      if (
+        isLocalPage &&
+        parsed.protocol === 'http:' &&
+        (host === 'localhost' || host === '127.0.0.1')
+      ) {
+        return true;
+      }
+      return false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  let parsedScriptOrigin = '';
+  try {
+    parsedScriptOrigin = scriptTag.src ? new URL(scriptTag.src, window.location.href).origin : '';
+  } catch (e) {
+    parsedScriptOrigin = '';
+  }
+  const gatewayUrl = isTrustedShujaaPayOrigin(parsedScriptOrigin)
+    ? parsedScriptOrigin
+    : 'https://api.shujaapay.me';
 
   let hasPaid = false;
   let isModalOpen = false;
@@ -1094,11 +1128,13 @@
     buttonEl.disabled = true;
     buttonEl.innerHTML = `<div class="sp-spinner"></div> Initializing...`;
 
-    // Fire checkout request
-    const token = localStorage.getItem('shujaapay_token');
+    // Fire checkout request — only attach shujaapay_token to verified ShujaaPay origins
     const headers = { 'Content-Type': 'application/json' };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+    if (isTrustedShujaaPayOrigin(gatewayUrl) && isTrustedShujaaPayOrigin(window.location.origin)) {
+      const token = localStorage.getItem('shujaapay_token');
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
     }
 
     fetch(`${gatewayUrl}/api/payment-links/${slug}/pay`, {
